@@ -10,6 +10,8 @@ Application Flutter pour garder l’historique des réglages de ses VTT d’endu
 - Enregistrer plusieurs modifications dans un même réglage daté, sans ressaisir
   les anciennes valeurs : elles sont déduites de l’historique, et la dernière
   valeur de chaque paramètre est affichée comme réglage actuel.
+- Modifier un réglage existant, y compris sa date, ses paramètres, son avis et
+  son commentaire.
 - Noter chaque essai sur 5 et ajouter un commentaire.
 - Consulter localement l’historique des réglages et la liste des vélos.
 

@@ -201,13 +201,7 @@ class _JournalPageState extends State<JournalPage> {
       return;
     }
 
-    final eligibleBikes = _bikes
-        .where(
-          (bike) => bike.components.any(
-            (component) => component.parameters.isNotEmpty,
-          ),
-        )
-        .toList();
+    final eligibleBikes = _bikesWithSetupParameters;
     if (eligibleBikes.isEmpty) {
       setState(() => _selectedTab = 1);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -237,6 +231,57 @@ class _JournalPageState extends State<JournalPage> {
       });
     } on Exception catch (error) {
       _showError('Enregistrement du réglage impossible', error);
+    }
+  }
+
+  List<Bike> get _bikesWithSetupParameters => _bikes
+      .where(
+        (bike) =>
+            bike.components.any((component) => component.parameters.isNotEmpty),
+      )
+      .toList();
+
+  Future<void> _editEntry(SetupEntry existing) async {
+    final entryBike = _bikes.where((bike) => bike.id == existing.bikeId);
+    if (entryBike.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Impossible de modifier un réglage dont le vélo a été supprimé.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final eligibleBikes = _bikesWithSetupParameters;
+    if (!eligibleBikes.any((bike) => bike.id == existing.bikeId)) {
+      eligibleBikes.add(entryBike.first);
+    }
+    final editedEntry = await showDialog<SetupEntry>(
+      context: context,
+      builder: (context) =>
+          _AddEntryDialog(bikes: eligibleBikes, entry: existing),
+    );
+    if (editedEntry == null) return;
+
+    setState(() => _isSaving = true);
+    try {
+      await _repository.updateEntry(editedEntry);
+      if (!mounted) return;
+      setState(() {
+        _entries =
+            _entries
+                .map(
+                  (entry) => entry.id == editedEntry.id ? editedEntry : entry,
+                )
+                .toList()
+              ..sort(_compareEntriesDescending);
+        _isSaving = false;
+        _selectedTab = 0;
+      });
+    } on Exception catch (error) {
+      _showError('Modification du réglage impossible', error);
     }
   }
 
@@ -419,6 +464,7 @@ class _JournalPageState extends State<JournalPage> {
               entry: entry,
               bike: bikesById[entry.bikeId],
               previousValueFor: (change) => _previousValueFor(entry, change),
+              onEdit: () => _editEntry(entry),
             ),
           ),
       ],
@@ -628,11 +674,13 @@ class _EntryCard extends StatelessWidget {
     required this.entry,
     required this.bike,
     required this.previousValueFor,
+    required this.onEdit,
   });
 
   final SetupEntry entry;
   final Bike? bike;
   final String? Function(SetupChange change) previousValueFor;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -681,20 +729,31 @@ class _EntryCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    _formatDate(entry.date),
-                    style: Theme.of(context).textTheme.labelSmall
-                        ?.copyWith(fontWeight: FontWeight.w600),
-                  ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        _formatDate(entry.date),
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Modifier le réglage',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1173,19 +1232,36 @@ class _ComponentFormData {
 }
 
 class _ChangeFormData {
-  _ChangeFormData({required this.componentIndex, required this.parameterIndex});
+  _ChangeFormData({
+    this.componentIndex,
+    this.parameterIndex,
+    required this.component,
+    required this.parameter,
+    this.componentId,
+    this.parameterId,
+    this.unit = '',
+    this.previousValue = '',
+    String newValue = '',
+  }) : newValue = TextEditingController(text: newValue);
 
-  int componentIndex;
-  int parameterIndex;
-  final newValue = TextEditingController();
+  int? componentIndex;
+  int? parameterIndex;
+  String component;
+  String parameter;
+  String? componentId;
+  String? parameterId;
+  String unit;
+  final String previousValue;
+  final TextEditingController newValue;
 
   void dispose() => newValue.dispose();
 }
 
 class _AddEntryDialog extends StatefulWidget {
-  const _AddEntryDialog({required this.bikes});
+  const _AddEntryDialog({required this.bikes, this.entry});
 
   final List<Bike> bikes;
+  final SetupEntry? entry;
 
   @override
   State<_AddEntryDialog> createState() => _AddEntryDialogState();
@@ -1209,8 +1285,20 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
   @override
   void initState() {
     super.initState();
-    _bikeIndex = 0;
-    _changes.add(_newChange());
+    final entry = widget.entry;
+    _bikeIndex = entry == null
+        ? 0
+        : widget.bikes.indexWhere((bike) => bike.id == entry.bikeId);
+    if (_bikeIndex < 0) _bikeIndex = 0;
+    if (entry != null) {
+      _date = entry.date;
+      _rating = entry.rating;
+      _notesController.text = entry.notes;
+      _changes.addAll(entry.changes.map(_changeFromEntry));
+    }
+    if (_changes.isEmpty && _eligibleComponentIndexes.isNotEmpty) {
+      _changes.add(_newChange());
+    }
   }
 
   @override
@@ -1223,15 +1311,110 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
   }
 
   _ChangeFormData _newChange() {
+    final componentIndex = _eligibleComponentIndexes.first;
+    final component = _selectedBike.components[componentIndex];
+    final parameter = component.parameters.first;
     return _ChangeFormData(
-      componentIndex: _eligibleComponentIndexes.first,
+      componentIndex: componentIndex,
       parameterIndex: 0,
+      component: component.name,
+      componentId: component.id,
+      parameter: parameter.name,
+      parameterId: parameter.id,
+      unit: parameter.unit,
     );
+  }
+
+  _ChangeFormData _changeFromEntry(SetupChange change) {
+    var componentIndex = _selectedBike.components.indexWhere(
+      (component) =>
+          component.id == change.componentId &&
+          component.name == change.component,
+    );
+    if (componentIndex < 0) {
+      componentIndex = _selectedBike.components.indexWhere(
+        (component) => component.id == change.componentId,
+      );
+    }
+    if (componentIndex < 0) {
+      componentIndex = _selectedBike.components.indexWhere(
+        (component) => component.name == change.component,
+      );
+    }
+
+    if (componentIndex >= 0) {
+      final component = _selectedBike.components[componentIndex];
+      final parameters = _selectedBike.components[componentIndex].parameters;
+      var foundIndex = parameters.indexWhere(
+        (parameter) =>
+            parameter.id == change.parameterId &&
+            parameter.name == change.parameter,
+      );
+      if (foundIndex < 0) {
+        foundIndex = parameters.indexWhere(
+          (parameter) => parameter.id == change.parameterId,
+        );
+      }
+      final matchingNameIndex = foundIndex >= 0
+          ? foundIndex
+          : parameters.indexWhere(
+              (parameter) => parameter.name == change.parameter,
+            );
+      if (matchingNameIndex >= 0) {
+        final parameter = parameters[matchingNameIndex];
+        return _ChangeFormData(
+          componentIndex: componentIndex,
+          parameterIndex: matchingNameIndex,
+          component: component.name,
+          componentId: component.id,
+          parameter: parameter.name,
+          parameterId: parameter.id,
+          unit: parameter.unit,
+          previousValue: change.previousValue,
+          newValue: change.newValue,
+        );
+      }
+    }
+
+    return _ChangeFormData(
+      component: change.component,
+      componentId: change.componentId,
+      parameter: change.parameter,
+      parameterId: change.parameterId,
+      unit: change.unit,
+      previousValue: change.previousValue,
+      newValue: change.newValue,
+    );
+  }
+
+  void _selectComponent(_ChangeFormData change, int componentIndex) {
+    final component = _selectedBike.components[componentIndex];
+    final parameter = component.parameters.first;
+    change
+      ..componentIndex = componentIndex
+      ..parameterIndex = 0
+      ..component = component.name
+      ..componentId = component.id
+      ..parameter = parameter.name
+      ..parameterId = parameter.id
+      ..unit = parameter.unit;
+  }
+
+  void _selectParameter(_ChangeFormData change, int parameterIndex) {
+    final component = _selectedBike.components[change.componentIndex!];
+    final parameter = component.parameters[parameterIndex];
+    change
+      ..parameterIndex = parameterIndex
+      ..parameter = parameter.name
+      ..parameterId = parameter.id
+      ..unit = parameter.unit;
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Nouveau réglage'),
+    title: Text(
+      widget.entry == null ? 'Nouveau réglage' : 'Modifier le réglage',
+    ),
     content: SizedBox(
       width: 480,
       child: Form(
@@ -1251,18 +1434,22 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
                       child: Text(widget.bikes[index].name),
                     ),
                 ],
-                onChanged: (value) {
-                  if (value == null) return;
-                  setState(() {
-                    _bikeIndex = value;
-                    for (final change in _changes) {
-                      final componentIndex = _eligibleComponentIndexes.first;
-                      change
-                        ..componentIndex = componentIndex
-                        ..parameterIndex = 0;
-                    }
-                  });
-                },
+                onChanged: widget.entry == null
+                    ? (value) {
+                        if (value == null) return;
+                        setState(() {
+                          _bikeIndex = value;
+                          for (final change in _changes) {
+                            if (_eligibleComponentIndexes.isNotEmpty) {
+                              _selectComponent(
+                                change,
+                                _eligibleComponentIndexes.first,
+                              );
+                            }
+                          }
+                        });
+                      }
+                    : null,
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -1284,7 +1471,9 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
               for (var index = 0; index < _changes.length; index++)
                 _buildChangeForm(index),
               OutlinedButton.icon(
-                onPressed: () => setState(() => _changes.add(_newChange())),
+                onPressed: _eligibleComponentIndexes.isEmpty
+                    ? null
+                    : () => setState(() => _changes.add(_newChange())),
                 icon: const Icon(Icons.add),
                 label: const Text('Ajouter une modification'),
               ),
@@ -1325,14 +1514,31 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
         onPressed: () => Navigator.pop(context),
         child: const Text('Annuler'),
       ),
-      FilledButton(onPressed: _submit, child: const Text('Enregistrer')),
+      FilledButton(
+        onPressed: _submit,
+        child: Text(
+          widget.entry == null
+              ? 'Enregistrer'
+              : 'Enregistrer les modifications',
+        ),
+      ),
     ],
   );
 
   Widget _buildChangeForm(int index) {
     final change = _changes[index];
-    final component = _selectedBike.components[change.componentIndex];
-    final parameter = component.parameters[change.parameterIndex];
+    final hasCurrentParameter =
+        change.componentIndex != null &&
+        change.parameterIndex != null &&
+        change.componentIndex! < _selectedBike.components.length &&
+        change.parameterIndex! <
+            _selectedBike.components[change.componentIndex!].parameters.length;
+    final component = hasCurrentParameter
+        ? _selectedBike.components[change.componentIndex!]
+        : null;
+    final parameter = hasCurrentParameter
+        ? component!.parameters[change.parameterIndex!]
+        : null;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1341,37 +1547,12 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'Modification ${index + 1}',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-            ),
             Row(
               children: [
                 Expanded(
-                  child: DropdownButtonFormField<int>(
-                    key: ValueKey('component-$_bikeIndex-$index'),
-                    initialValue: change.componentIndex,
-                    decoration: const InputDecoration(labelText: 'Composant'),
-                    items: [
-                      for (final optionIndex in _eligibleComponentIndexes)
-                        DropdownMenuItem(
-                          value: optionIndex,
-                          child: Text(
-                            _selectedBike.components[optionIndex].name,
-                          ),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value == null) return;
-                      setState(() {
-                        change
-                          ..componentIndex = value
-                          ..parameterIndex = 0;
-                      });
-                    },
+                  child: Text(
+                    'Modification ${index + 1}',
+                    style: Theme.of(context).textTheme.labelLarge,
                   ),
                 ),
                 if (_changes.length > 1)
@@ -1384,42 +1565,70 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
                   ),
               ],
             ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<int>(
-              key: ValueKey(
-                'parameter-$_bikeIndex-${change.componentIndex}-$index',
-              ),
-              initialValue: change.parameterIndex,
-              decoration: const InputDecoration(labelText: 'Paramètre'),
-              items: [
-                for (
-                  var parameterIndex = 0;
-                  parameterIndex < component.parameters.length;
-                  parameterIndex++
-                )
-                  DropdownMenuItem(
-                    value: parameterIndex,
-                    child: Text(
-                      component.parameters[parameterIndex].unit.isEmpty
-                          ? component.parameters[parameterIndex].name
-                          : '${component.parameters[parameterIndex].name} '
-                                '(${component.parameters[parameterIndex].unit})',
+            if (component == null || parameter == null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  '${change.component} · ${change.parameter} '
+                  '(non présent dans la fiche actuelle)',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              )
+            else ...[
+              const SizedBox(height: 8),
+              DropdownButtonFormField<int>(
+                key: ValueKey('component-$_bikeIndex-$index'),
+                initialValue: change.componentIndex,
+                decoration: const InputDecoration(labelText: 'Composant'),
+                items: [
+                  for (final optionIndex in _eligibleComponentIndexes)
+                    DropdownMenuItem(
+                      value: optionIndex,
+                      child: Text(_selectedBike.components[optionIndex].name),
                     ),
-                  ),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() => change.parameterIndex = value);
-                }
-              },
-            ),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  setState(() => _selectComponent(change, value));
+                },
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<int>(
+                key: ValueKey(
+                  'parameter-$_bikeIndex-${change.componentIndex}-$index',
+                ),
+                initialValue: change.parameterIndex,
+                decoration: const InputDecoration(labelText: 'Paramètre'),
+                items: [
+                  for (
+                    var parameterIndex = 0;
+                    parameterIndex < component.parameters.length;
+                    parameterIndex++
+                  )
+                    DropdownMenuItem(
+                      value: parameterIndex,
+                      child: Text(
+                        component.parameters[parameterIndex].unit.isEmpty
+                            ? component.parameters[parameterIndex].name
+                            : '${component.parameters[parameterIndex].name} '
+                                  '(${component.parameters[parameterIndex].unit})',
+                      ),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _selectParameter(change, value));
+                  }
+                },
+              ),
+            ],
             const SizedBox(height: 10),
             TextFormField(
               controller: change.newValue,
               decoration: InputDecoration(
-                labelText: parameter.unit.isEmpty
+                labelText: (parameter?.unit ?? change.unit).isEmpty
                     ? 'Nouvelle valeur *'
-                    : 'Nouvelle valeur (${parameter.unit}) *',
+                    : 'Nouvelle valeur (${parameter?.unit ?? change.unit}) *',
               ),
               validator: _requiredValidator,
             ),
@@ -1442,13 +1651,28 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     final changes = _changes.map((change) {
-      final component = _selectedBike.components[change.componentIndex];
-      final parameter = component.parameters[change.parameterIndex];
+      final componentIndex = change.componentIndex;
+      final parameterIndex = change.parameterIndex;
+      if (componentIndex == null || parameterIndex == null) {
+        return SetupChange(
+          component: change.component,
+          componentId: change.componentId,
+          parameter: change.parameter,
+          parameterId: change.parameterId,
+          previousValue: change.previousValue,
+          newValue: change.newValue.text.trim(),
+          unit: change.unit,
+        );
+      }
+
+      final component = _selectedBike.components[componentIndex];
+      final parameter = component.parameters[parameterIndex];
       return SetupChange(
         component: component.name,
         componentId: component.id,
         parameter: parameter.name,
         parameterId: parameter.id,
+        previousValue: change.previousValue,
         newValue: change.newValue.text.trim(),
         unit: parameter.unit,
       );
@@ -1456,7 +1680,7 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
     Navigator.pop(
       context,
       SetupEntry(
-        id: _newId(),
+        id: widget.entry?.id ?? _newId(),
         bikeId: _selectedBike.id,
         date: _date,
         changes: changes,

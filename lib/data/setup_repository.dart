@@ -68,4 +68,20 @@ class SetupRepository {
     );
     if (!saved) throw StateError('Impossible d’enregistrer le réglage.');
   }
+
+  Future<void> updateEntry(SetupEntry entry) async {
+    final entries = await loadEntries();
+    final index = entries.indexWhere((item) => item.id == entry.id);
+    if (index == -1) {
+      throw StateError('Le réglage à modifier est introuvable.');
+    }
+
+    final updated = [...entries]..[index] = entry;
+    final preferences = await SharedPreferences.getInstance();
+    final saved = await preferences.setString(
+      _entriesKey,
+      jsonEncode(updated.map((item) => item.toJson()).toList()),
+    );
+    if (!saved) throw StateError('Impossible de modifier le réglage.');
+  }
 }

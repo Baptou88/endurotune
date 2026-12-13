@@ -129,6 +129,29 @@ void main() {
     await tester.tap(find.text('Enregistrer'));
     await tester.pumpAndSettle();
 
+    final editButton = find.byTooltip('Modifier le réglage');
+    await tester.ensureVisible(editButton);
+    await tester.tap(editButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Modifier le réglage'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).at(0), '30');
+    await tester.enterText(find.byType(TextFormField).at(1), '6');
+    await tester.enterText(
+      find.byType(TextFormField).at(2),
+      'Réglage testé après la sortie',
+    );
+    await tester.tap(find.text('Enregistrer les modifications'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('30 %'), findsOneWidget);
+    expect(find.textContaining('6 clics'), findsOneWidget);
+    expect(find.text('Réglage testé après la sortie'), findsOneWidget);
+    final preferences = await SharedPreferences.getInstance();
+    final savedEntries = jsonDecode(
+      preferences.getString('endurotune.entries.v1')!,
+    ) as List<dynamic>;
+    expect(savedEntries, hasLength(1));
+    expect((savedEntries.single as Map)['changes'], hasLength(2));
+
     await tester.tap(find.text('Vélos'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Modifier Mon Enduro'));
@@ -146,8 +169,8 @@ void main() {
     expect(find.text('Mon Enduro V2'), findsOneWidget);
     expect(find.textContaining('SAG'), findsOneWidget);
     expect(find.textContaining('Rebond'), findsOneWidget);
-    expect(find.textContaining('28 %'), findsOneWidget);
-    expect(find.textContaining('5 clics'), findsOneWidget);
+    expect(find.textContaining('30 %'), findsOneWidget);
+    expect(find.textContaining('6 clics'), findsOneWidget);
     expect(find.textContaining('SN456'), findsOneWidget);
   });
 }
