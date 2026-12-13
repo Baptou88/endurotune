@@ -1,0 +1,28 @@
+# EnduroTune
+
+Application Flutter pour garder l’historique des réglages de ses VTT d’enduro.
+
+## MVP actuel
+
+- Créer des fiches vélo.
+- Modifier les fiches vélo, ajouter des composants et leurs numéros de série.
+- Définir des paramètres de réglage libres avec leur unité (par exemple SAG en %).
+- Enregistrer plusieurs modifications dans un même réglage daté, sans ressaisir
+  les anciennes valeurs : elles sont déduites de l’historique, et la dernière
+  valeur de chaque paramètre est affichée comme réglage actuel.
+- Noter chaque essai sur 5 et ajouter un commentaire.
+- Consulter localement l’historique des réglages et la liste des vélos.
+
+Les données sont stockées sur l’appareil. Les intégrations Strava et Trailforks
+ne sont pas encore implémentées.
+
+## Développement
+
+Installer le SDK Flutter, puis exécuter :
+
+```shell
+flutter pub get
+flutter run
+```
+
+Les tests se lancent avec `flutter test`.
