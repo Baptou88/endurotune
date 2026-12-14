@@ -45,6 +45,8 @@ class SetupEntry {
     required this.date,
     required this.changes,
     required this.rating,
+    this.terrainType = '',
+    this.location = '',
     this.notes = '',
   });
 
@@ -53,6 +55,8 @@ class SetupEntry {
   final DateTime date;
   final List<SetupChange> changes;
   final int rating;
+  final String terrainType;
+  final String location;
   final String notes;
 
   Map<String, Object?> toJson() => {
@@ -61,6 +65,8 @@ class SetupEntry {
     'date': date.toIso8601String(),
     'changes': changes.map((change) => change.toJson()).toList(),
     'rating': rating,
+    'terrainType': terrainType,
+    'location': location,
     'notes': notes,
   };
 
@@ -72,6 +78,8 @@ class SetupEntry {
         .map((change) => SetupChange.fromJson(change as Map<String, dynamic>))
         .toList(),
     rating: (json['rating'] as num).toInt(),
+    terrainType: json['terrainType'] as String? ?? '',
+    location: json['location'] as String? ?? '',
     notes: json['notes'] as String? ?? '',
   );
 }

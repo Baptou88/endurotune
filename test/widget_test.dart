@@ -138,12 +138,22 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(1), '6');
     await tester.enterText(
       find.byType(TextFormField).at(2),
+      'Racines et rochers',
+    );
+    await tester.enterText(
+      find.byType(TextFormField).at(3),
+      'Mont Sainte-Anne',
+    );
+    await tester.enterText(
+      find.byType(TextFormField).at(4),
       'Réglage testé après la sortie',
     );
     await tester.tap(find.text('Enregistrer les modifications'));
     await tester.pumpAndSettle();
     expect(find.textContaining('30 %'), findsOneWidget);
     expect(find.textContaining('6 clics'), findsOneWidget);
+    expect(find.text('Terrain : Racines et rochers'), findsOneWidget);
+    expect(find.text('Lieu : Mont Sainte-Anne'), findsOneWidget);
     expect(find.text('Réglage testé après la sortie'), findsOneWidget);
     final preferences = await SharedPreferences.getInstance();
     final savedEntries = jsonDecode(
@@ -151,6 +161,8 @@ void main() {
     ) as List<dynamic>;
     expect(savedEntries, hasLength(1));
     expect((savedEntries.single as Map)['changes'], hasLength(2));
+    expect((savedEntries.single as Map)['terrainType'], 'Racines et rochers');
+    expect((savedEntries.single as Map)['location'], 'Mont Sainte-Anne');
 
     await tester.tap(find.text('Vélos'));
     await tester.pumpAndSettle();
@@ -163,6 +175,8 @@ void main() {
 
     await tester.pumpWidget(EnduroTuneApp(key: UniqueKey()));
     await tester.pumpAndSettle();
+    expect(find.text('Terrain : Racines et rochers'), findsOneWidget);
+    expect(find.text('Lieu : Mont Sainte-Anne'), findsOneWidget);
     await tester.tap(find.text('Vélos'));
     await tester.pumpAndSettle();
 

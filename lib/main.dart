@@ -758,6 +758,27 @@ class _EntryCard extends StatelessWidget {
               ],
             ),
             const Divider(height: 28),
+            if (entry.terrainType.isNotEmpty || entry.location.isNotEmpty) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  if (entry.terrainType.isNotEmpty)
+                    Chip(
+                      avatar: const Icon(Icons.terrain, size: 16),
+                      label: Text('Terrain : ${entry.terrainType}'),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  if (entry.location.isNotEmpty)
+                    Chip(
+                      avatar: const Icon(Icons.place_outlined, size: 16),
+                      label: Text('Lieu : ${entry.location}'),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
             for (final change in entry.changes)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -1270,6 +1291,8 @@ class _AddEntryDialog extends StatefulWidget {
 class _AddEntryDialogState extends State<_AddEntryDialog> {
   final _formKey = GlobalKey<FormState>();
   final _notesController = TextEditingController();
+  final _terrainTypeController = TextEditingController();
+  final _locationController = TextEditingController();
   final List<_ChangeFormData> _changes = [];
   late int _bikeIndex;
   DateTime _date = DateTime.now();
@@ -1293,6 +1316,8 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
     if (entry != null) {
       _date = entry.date;
       _rating = entry.rating;
+      _terrainTypeController.text = entry.terrainType;
+      _locationController.text = entry.location;
       _notesController.text = entry.notes;
       _changes.addAll(entry.changes.map(_changeFromEntry));
     }
@@ -1304,6 +1329,8 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
   @override
   void dispose() {
     _notesController.dispose();
+    _terrainTypeController.dispose();
+    _locationController.dispose();
     for (final change in _changes) {
       change.dispose();
     }
@@ -1496,6 +1523,22 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
               ),
               const SizedBox(height: 12),
               TextFormField(
+                controller: _terrainTypeController,
+                decoration: const InputDecoration(
+                  labelText: 'Type de terrain (facultatif)',
+                  hintText: 'Racines, rochers, bike park…',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _locationController,
+                decoration: const InputDecoration(
+                  labelText: 'Lieu (facultatif)',
+                  hintText: 'Nom du sentier ou de la station',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
                 controller: _notesController,
                 minLines: 2,
                 maxLines: 4,
@@ -1685,6 +1728,8 @@ class _AddEntryDialogState extends State<_AddEntryDialog> {
         date: _date,
         changes: changes,
         rating: _rating,
+        terrainType: _terrainTypeController.text.trim(),
+        location: _locationController.text.trim(),
         notes: _notesController.text.trim(),
       ),
     );

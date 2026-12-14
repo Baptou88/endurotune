@@ -9,6 +9,8 @@ void main() {
       bikeId: 'bike-1',
       date: DateTime(2026, 3, 5),
       rating: 4,
+      terrainType: 'Racines et rochers',
+      location: 'Mont Sainte-Anne',
       notes: 'Plus de maintien dans les virages.',
       changes: const [
         SetupChange(
@@ -34,6 +36,8 @@ void main() {
     expect(restored.bikeId, entry.bikeId);
     expect(restored.date, entry.date);
     expect(restored.rating, 4);
+    expect(restored.terrainType, entry.terrainType);
+    expect(restored.location, entry.location);
     expect(restored.notes, entry.notes);
     expect(restored.changes, hasLength(2));
     expect(restored.changes.first.componentId, 'fork-1');
@@ -62,5 +66,7 @@ void main() {
     expect(legacy.changes.single.parameterId, isNull);
     expect(legacy.changes.single.previousValue, '25');
     expect(legacy.changes.single.newValue, '28');
+    expect(legacy.terrainType, isEmpty);
+    expect(legacy.location, isEmpty);
   });
 }
