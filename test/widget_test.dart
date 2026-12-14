@@ -132,6 +132,91 @@ void main() {
     expect(find.text('SAG (%)'), findsOneWidget);
   });
 
+  testWidgets('opens a parameter history filtered by bike and parameter', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'endurotune.bikes.v1': jsonEncode([
+        {
+          'id': 'bike-1',
+          'name': 'Enduro',
+          'brand': '',
+          'model': '',
+          'components': [
+            {
+              'id': 'fork-1',
+              'name': 'Fourche',
+              'brand': '',
+              'model': '',
+              'serialNumber': '',
+              'parameters': [
+                {'id': 'sag-1', 'name': 'SAG', 'unit': '%'},
+                {'id': 'rebound-1', 'name': 'Rebond', 'unit': 'clics'},
+              ],
+            },
+          ],
+        },
+      ]),
+      'endurotune.entries.v1': jsonEncode([
+        {
+          'id': 'entry-old',
+          'bikeId': 'bike-1',
+          'date': '2026-03-05T00:00:00.000',
+          'changes': [
+            {
+              'component': 'Fourche',
+              'componentId': 'fork-1',
+              'parameter': 'SAG',
+              'parameterId': 'sag-1',
+              'newValue': '28',
+              'unit': '%',
+            },
+            {
+              'component': 'Fourche',
+              'componentId': 'fork-1',
+              'parameter': 'Rebond',
+              'parameterId': 'rebound-1',
+              'newValue': '5',
+              'unit': 'clics',
+            },
+          ],
+          'rating': 3,
+        },
+        {
+          'id': 'entry-new',
+          'bikeId': 'bike-1',
+          'date': '2026-03-10T00:00:00.000',
+          'changes': [
+            {
+              'component': 'Fourche',
+              'componentId': 'fork-1',
+              'parameter': 'SAG',
+              'parameterId': 'sag-1',
+              'newValue': '30',
+              'unit': '%',
+            },
+          ],
+          'rating': 4,
+        },
+      ]),
+    });
+    await tester.pumpWidget(const EnduroTuneApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Vélos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SAG'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Historique du paramètre'), findsOneWidget);
+    expect(find.text('Enduro · Fourche · SAG'), findsOneWidget);
+    expect(find.text('10/03/2026'), findsOneWidget);
+    expect(find.text('05/03/2026'), findsOneWidget);
+    expect(find.text('30 %'), findsOneWidget);
+    expect(find.text('28 %'), findsOneWidget);
+    expect(find.text('5 clics'), findsNothing);
+  });
+
   testWidgets('records a dated adjustment for a bike', (
     WidgetTester tester,
   ) async {

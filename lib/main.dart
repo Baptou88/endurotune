@@ -810,31 +810,55 @@ class _JournalPageState extends State<JournalPage> {
               ),
               for (final parameter in component.parameters)
                 Padding(
-                  padding: const EdgeInsets.only(left: 26, top: 10),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(parameter.name)),
-                      Text(
-                        _formatSettingValue(
-                          currentValues[_changeIdentity(
-                                SetupChange(
-                                  component: component.name,
-                                  componentId: component.id,
-                                  parameter: parameter.name,
-                                  parameterId: parameter.id,
-                                  newValue: '',
-                                ),
-                                bike: bike,
-                              )]
-                              ?.newValue,
-                          parameter.unit,
+                  padding: const EdgeInsets.only(left: 26, top: 4),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => _showParameterHistory(
+                        bike,
+                        component,
+                        parameter,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
                         ),
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: colors.primary,
-                          fontWeight: FontWeight.w700,
+                        child: Row(
+                          children: [
+                            Expanded(child: Text(parameter.name)),
+                            Text(
+                              _formatSettingValue(
+                                currentValues[_changeIdentity(
+                                      SetupChange(
+                                        component: component.name,
+                                        componentId: component.id,
+                                        parameter: parameter.name,
+                                        parameterId: parameter.id,
+                                        newValue: '',
+                                      ),
+                                      bike: bike,
+                                    )]
+                                    ?.newValue,
+                                parameter.unit,
+                              ),
+                              style: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(
+                                    color: colors.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 20,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               if (component.parameters.isEmpty)
@@ -847,6 +871,40 @@ class _JournalPageState extends State<JournalPage> {
                 ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+
+  void _showParameterHistory(
+    Bike bike,
+    BikeComponent component,
+    SetupParameter parameter,
+  ) {
+    final parameterKey = _changeIdentity(
+      SetupChange(
+        component: component.name,
+        componentId: component.id,
+        parameter: parameter.name,
+        parameterId: parameter.id,
+        newValue: '',
+      ),
+      bike: bike,
+    );
+    final history = [
+      for (final entry in _entries)
+        if (entry.bikeId == bike.id)
+          for (final change in entry.changes)
+            if (_changeIdentity(change, bike: bike) == parameterKey)
+              _ParameterHistoryItem(entry: entry, change: change),
+    ];
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => _ParameterHistoryPage(
+          bike: bike,
+          component: component,
+          parameter: parameter,
+          history: history,
         ),
       ),
     );
@@ -1043,6 +1101,84 @@ class _EntryCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _ParameterHistoryItem {
+  const _ParameterHistoryItem({required this.entry, required this.change});
+
+  final SetupEntry entry;
+  final SetupChange change;
+}
+
+class _ParameterHistoryPage extends StatelessWidget {
+  const _ParameterHistoryPage({
+    required this.bike,
+    required this.component,
+    required this.parameter,
+    required this.history,
+  });
+
+  final Bike bike;
+  final BikeComponent component;
+  final SetupParameter parameter;
+  final List<_ParameterHistoryItem> history;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Historique du paramètre')),
+    body: ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      children: [
+        Text(
+          '${bike.name} · ${component.name} · ${parameter.name}',
+          style: Theme.of(
+            context,
+          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 16),
+        if (history.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 32),
+            child: Center(
+              child: Text('Aucune modification enregistrée pour ce paramètre.'),
+            ),
+          ),
+        for (final item in history)
+          Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: ListTile(
+              leading: const CircleAvatar(
+                child: Icon(Icons.event_note_outlined),
+              ),
+              title: Text(_formatDate(item.entry.date)),
+              subtitle: _historyDetails(item.entry),
+              isThreeLine: true,
+              trailing: Text(
+                _formatSettingValue(
+                  item.change.newValue,
+                  item.change.unit.isEmpty
+                      ? parameter.unit
+                      : item.change.unit,
+                ),
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _historyDetails(SetupEntry entry) {
+    final details = [
+      if (entry.terrainType.isNotEmpty) 'Terrain : ${entry.terrainType}',
+      if (entry.location.isNotEmpty) 'Lieu : ${entry.location}',
+      if (entry.notes.isNotEmpty) entry.notes,
+    ];
+    return Text(details.isEmpty ? 'Réglage modifié' : details.join('\n'));
   }
 }
 
