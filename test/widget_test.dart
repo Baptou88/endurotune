@@ -29,19 +29,71 @@ void main() {
       ThemeMode.light,
     );
 
-    await tester.tap(find.byTooltip('Activer le thème sombre'));
+    expect(find.byTooltip('Activer le thème sombre'), findsNothing);
+    await tester.tap(find.text('Paramètres'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isFalse,
+    );
+
+    await tester.tap(find.byType(SwitchListTile));
     await tester.pumpAndSettle();
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
       ThemeMode.dark,
     );
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isTrue,
+    );
 
-    await tester.tap(find.byTooltip('Activer le thème clair'));
+    await tester.tap(find.byType(SwitchListTile));
     await tester.pumpAndSettle();
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
       ThemeMode.light,
     );
+  });
+
+  testWidgets('settings page lets the user choose backup categories', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const EnduroTuneApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Paramètres'));
+    await tester.pumpAndSettle();
+    expect(find.text('Exporter une configuration'), findsOneWidget);
+    expect(find.text('Importer une configuration'), findsOneWidget);
+
+    await tester.tap(find.text('Exporter une configuration'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CheckboxListTile), findsNWidgets(2));
+    expect(
+      tester
+          .widget<CheckboxListTile>(find.byType(CheckboxListTile).at(0))
+          .value,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<CheckboxListTile>(find.byType(CheckboxListTile).at(1))
+          .value,
+      isTrue,
+    );
+
+    await tester.tap(find.text('Historique des réglages'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<CheckboxListTile>(find.byType(CheckboxListTile).at(1))
+          .value,
+      isFalse,
+    );
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('opens setup form when component identifiers are duplicated', (

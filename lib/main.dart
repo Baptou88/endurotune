@@ -1,7 +1,13 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'data/setup_repository.dart';
 import 'models/bike.dart';
+import 'models/setup_backup.dart';
 import 'models/setup_entry.dart';
 
 void main() {
@@ -285,6 +291,120 @@ class _JournalPageState extends State<JournalPage> {
     }
   }
 
+  Future<void> _exportBackup() async {
+    final options = await showDialog<_BackupExportOptions>(
+      context: context,
+      builder: (context) => const _BackupExportDialog(),
+    );
+    if (options == null) return;
+
+    setState(() => _isSaving = true);
+    try {
+      final contents = await _repository.exportBackup(
+        includeBikes: options.bikes,
+        includeEntries: options.entries,
+      );
+      final date = DateTime.now().toIso8601String().substring(0, 10);
+      final destination = await FilePicker.saveFile(
+        dialogTitle: 'Exporter la configuration EnduroTune',
+        fileName: 'endurotune-$date.json',
+        bytes: Uint8List.fromList(utf8.encode(contents)),
+        mimeType: 'application/json',
+      );
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      if (destination != null || kIsWeb) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              kIsWeb
+                  ? 'Téléchargement de la configuration lancé.'
+                  : 'Configuration exportée.',
+            ),
+          ),
+        );
+      }
+    } on Exception catch (error) {
+      _showError('Export impossible', error);
+    }
+  }
+
+  Future<void> _importBackup() async {
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Importer une configuration EnduroTune',
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+      );
+      if (file == null) return;
+
+      final backup = SetupBackup.fromJsonString(
+        utf8.decode(await file.readAsBytes()),
+      );
+      if (!mounted) return;
+      final options = await showDialog<_BackupImportOptions>(
+        context: context,
+        builder: (context) => _BackupImportDialog(backup: backup),
+      );
+      if (options == null) return;
+
+      if (!options.merge) {
+        final categories = [
+          if (options.bikes) 'les vélos',
+          if (options.entries) 'l’historique des réglages',
+        ].join(' et ');
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Remplacer les données ?'),
+            content: Text(
+              'Les données locales sélectionnées ($categories) seront '
+              'remplacées par celles du fichier. Cette action est irréversible.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Remplacer'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) return;
+      }
+
+      setState(() => _isSaving = true);
+      await _repository.importBackup(
+        backup: backup,
+        importBikes: options.bikes,
+        importEntries: options.entries,
+        merge: options.merge,
+      );
+      final bikes = await _repository.loadBikes();
+      final entries = await _repository.loadEntries();
+      if (!mounted) return;
+      setState(() {
+        _bikes = bikes;
+        _entries = entries..sort(_compareEntriesDescending);
+        _isSaving = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            options.merge
+                ? 'Configuration fusionnée avec les données existantes.'
+                : 'Configuration importée.',
+          ),
+        ),
+      );
+    } on Exception catch (error) {
+      _showError('Import impossible', error);
+    }
+  }
+
   void _showError(String action, Exception error) {
     if (!mounted) return;
     setState(() => _isSaving = false);
@@ -295,6 +415,7 @@ class _JournalPageState extends State<JournalPage> {
   @override
   Widget build(BuildContext context) {
     final isJournal = _selectedTab == 0;
+    final isSettings = _selectedTab == 2;
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
@@ -312,21 +433,17 @@ class _JournalPageState extends State<JournalPage> {
               ),
             ),
             Text(
-              isJournal ? 'Mon journal' : 'Mes vélos',
+              isJournal
+                  ? 'Mon journal'
+                  : isSettings
+                  ? 'Paramètres'
+                  : 'Mes vélos',
               style: Theme.of(context).textTheme.titleLarge
                   ?.copyWith(fontWeight: FontWeight.w700),
             ),
           ],
         ),
         actions: [
-          IconButton.filledTonal(
-            tooltip: widget.isDarkMode
-                ? 'Activer le thème clair'
-                : 'Activer le thème sombre',
-            onPressed: widget.onThemeToggle,
-            icon: Icon(widget.isDarkMode ? Icons.light_mode : Icons.dark_mode),
-          ),
-          const SizedBox(width: 8),
           if (_isSaving)
             const Padding(
               padding: EdgeInsets.only(right: 16),
@@ -337,10 +454,11 @@ class _JournalPageState extends State<JournalPage> {
                 ),
               ),
             ),
+          const SizedBox(width: 8),
         ],
       ),
       body: _buildBody(),
-      floatingActionButton: _loadError == null && !_isLoading
+      floatingActionButton: _loadError == null && !_isLoading && !isSettings
           ? FloatingActionButton.extended(
               onPressed: _isSaving ? null : (isJournal ? _addEntry : _addBike),
               icon: const Icon(Icons.add),
@@ -353,6 +471,10 @@ class _JournalPageState extends State<JournalPage> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.tune), label: 'Journal'),
           NavigationDestination(icon: Icon(Icons.pedal_bike), label: 'Vélos'),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            label: 'Paramètres',
+          ),
         ],
       ),
     );
@@ -365,7 +487,69 @@ class _JournalPageState extends State<JournalPage> {
     if (_loadError != null) {
       return _ErrorView(message: _loadError!, onRetry: _loadData);
     }
-    return _selectedTab == 0 ? _buildJournal() : _buildBikes();
+    return switch (_selectedTab) {
+      0 => _buildJournal(),
+      1 => _buildBikes(),
+      _ => _buildSettings(),
+    };
+  }
+
+  Widget _buildSettings() {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 112),
+      children: [
+        Text(
+          'Apparence',
+          style: Theme.of(context).textTheme.titleLarge
+              ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: SwitchListTile(
+            secondary: const Icon(Icons.dark_mode_outlined),
+            title: const Text('Thème sombre'),
+            subtitle: Text(widget.isDarkMode ? 'Activé' : 'Désactivé'),
+            value: widget.isDarkMode,
+            onChanged: (_) => widget.onThemeToggle(),
+          ),
+        ),
+        const SizedBox(height: 24),
+        Text(
+          'Sauvegarde des données',
+          style: Theme.of(context).textTheme.titleLarge
+              ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Choisis les données à inclure dans un fichier de configuration '
+          'JSON, ou restaure-les depuis une sauvegarde. Sur Chrome, le fichier '
+          'exporté est téléchargé automatiquement.',
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 20),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton.icon(
+                  onPressed: _isSaving ? null : _exportBackup,
+                  icon: const Icon(Icons.file_upload_outlined),
+                  label: const Text('Exporter une configuration'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _isSaving ? null : _importBackup,
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: const Text('Importer une configuration'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildJournal() {
@@ -1818,4 +2002,182 @@ int _compareIds(String first, String second) {
     return firstSequence.compareTo(secondSequence);
   }
   return first.compareTo(second);
+}
+
+class _BackupExportOptions {
+  const _BackupExportOptions({required this.bikes, required this.entries});
+
+  final bool bikes;
+  final bool entries;
+}
+
+class _BackupImportOptions {
+  const _BackupImportOptions({
+    required this.bikes,
+    required this.entries,
+    required this.merge,
+  });
+
+  final bool bikes;
+  final bool entries;
+  final bool merge;
+}
+
+enum _BackupImportMode { replace, merge }
+
+class _BackupExportDialog extends StatefulWidget {
+  const _BackupExportDialog();
+
+  @override
+  State<_BackupExportDialog> createState() => _BackupExportDialogState();
+}
+
+class _BackupExportDialogState extends State<_BackupExportDialog> {
+  bool _includeBikes = true;
+  bool _includeEntries = true;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Exporter une configuration'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text('Choisis les données à inclure dans le fichier JSON.'),
+        const SizedBox(height: 8),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Vélos et composants'),
+          value: _includeBikes,
+          onChanged: (value) => setState(() => _includeBikes = value ?? false),
+        ),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Historique des réglages'),
+          value: _includeEntries,
+          onChanged: (value) =>
+              setState(() => _includeEntries = value ?? false),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+      FilledButton(
+        onPressed: _includeBikes || _includeEntries
+            ? () => Navigator.pop(
+                context,
+                _BackupExportOptions(
+                  bikes: _includeBikes,
+                  entries: _includeEntries,
+                ),
+              )
+            : null,
+        child: const Text('Continuer'),
+      ),
+    ],
+  );
+}
+
+class _BackupImportDialog extends StatefulWidget {
+  const _BackupImportDialog({required this.backup});
+
+  final SetupBackup backup;
+
+  @override
+  State<_BackupImportDialog> createState() => _BackupImportDialogState();
+}
+
+class _BackupImportDialogState extends State<_BackupImportDialog> {
+  late bool _importBikes;
+  late bool _importEntries;
+  _BackupImportMode _mode = _BackupImportMode.replace;
+
+  @override
+  void initState() {
+    super.initState();
+    _importBikes = widget.backup.bikes != null;
+    _importEntries = widget.backup.entries != null;
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Importer une configuration'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Choisis les données à importer.'),
+          const SizedBox(height: 8),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Vélos et composants (${widget.backup.bikes?.length ?? 0})',
+            ),
+            value: _importBikes,
+            onChanged: widget.backup.bikes == null
+                ? null
+                : (value) => setState(() => _importBikes = value ?? false),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Historique des réglages '
+              '(${widget.backup.entries?.length ?? 0})',
+            ),
+            value: _importEntries,
+            onChanged: widget.backup.entries == null
+                ? null
+                : (value) => setState(() => _importEntries = value ?? false),
+          ),
+          const Divider(),
+          RadioListTile<_BackupImportMode>(
+            contentPadding: EdgeInsets.zero,
+            value: _BackupImportMode.replace,
+            groupValue: _mode,
+            onChanged: (value) {
+              if (value != null) setState(() => _mode = value);
+            },
+            title: const Text('Remplacer'),
+            subtitle: const Text(
+              'Remplace les catégories sélectionnées après confirmation.',
+            ),
+          ),
+          RadioListTile<_BackupImportMode>(
+            contentPadding: EdgeInsets.zero,
+            value: _BackupImportMode.merge,
+            groupValue: _mode,
+            onChanged: (value) {
+              if (value != null) setState(() => _mode = value);
+            },
+            title: const Text('Fusionner'),
+            subtitle: const Text(
+              'Ajoute les éléments et remplace ceux qui ont le même identifiant.',
+            ),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+      FilledButton(
+        onPressed: _importBikes || _importEntries
+            ? () => Navigator.pop(
+                context,
+                _BackupImportOptions(
+                  bikes: _importBikes,
+                  entries: _importEntries,
+                  merge: _mode == _BackupImportMode.merge,
+                ),
+              )
+            : null,
+        child: const Text('Continuer'),
+      ),
+    ],
+  );
 }
